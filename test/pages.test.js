@@ -1149,17 +1149,100 @@ describe('广播', () => {
 
   test('**被截断的广播必须在页面上说出来**', () => {
     // 显示半截正文而不声明，站点就在替档案说假话。
-    const p = project({ broadcasts: [bc({
-      text: '开头一段', text_truncated: true,
-      full_text_url: 'https://www.douban.com/note/872015292/',
-    })] });
+    const lf = (kind, id) => ({
+      canonical_version: 'canonical/1.3', identity_layer: 'upstream_id',
+      kind, upstream_id: id, account: { user_id: '82160871' }, url: `https://www.douban.com/${kind}/${id}/`,
+      revisions: [rev({ title: '对应长文', body: '完整正文', visibility: 'public' }, '2021-11-01T00:00:00+08:00')],
+    });
+    const p = project({
+      longform: [lf('note', '872015292'), lf('note', '496284296')],
+      broadcasts: [
+        bc({
+          text: '开头一段', text_truncated: true,
+          full_text_url: 'https://www.douban.com/note/872015292/',
+        }),
+        bc({
+          text: '新版日记开头', text_truncated: true,
+          full_text_url: 'https://www.douban.com/topic/496284296/?_spm_id=example',
+        }),
+      ],
+    });
     assert.equal(p.broadcasts[0].textTruncated, true);
+    assert.deepEqual(p.broadcasts[0].fullText, { kind: 'note', id: '872015292' });
+    assert.deepEqual(p.broadcasts[1].fullText, { kind: 'note', id: '496284296' });
     const text = broadcastMonthPage('2021-11', p.broadcasts);
     assert.match(text, /豆瓣在这里截断了/);
     // 全文接回**本地**那一页，不是豆瓣。
     assert.match(text, /\.\.\/note\/872015292\.md/);
+    assert.match(text, /\.\.\/note\/496284296\.md/);
     assert.ok(!/douban\.com/.test(bodyAfterHeading(text)),
       '全文接回本地那一页，不许回退到豆瓣的 URL');
+  });
+
+  test('**长广播 /topic/ 或缺失长文不得误链到不存在的 note**', () => {
+    // `/topic/<id>/` 也用于不会进入日记列表的长广播；没有对应 longform 记录时，
+    // 绝不能生成指向 `../note/<id>.md` 的死链，也不能把它误称为「这篇日记」。
+    const noteWithSameId = {
+      canonical_version: 'canonical/1.3', identity_layer: 'upstream_id',
+      kind: 'note', upstream_id: '7001', account: { user_id: '82160871' },
+      url: 'https://www.douban.com/note/7001/',
+      revisions: [rev({ title: '同名 id 的日记', body: '正文', visibility: 'public' }, '2021-11-01T00:00:00+08:00')],
+    };
+    const p = project({
+      longform: [noteWithSameId],
+      broadcasts: [
+        bc({
+          text: '长广播截断正文...', text_truncated: true,
+          full_text_url: 'https://www.douban.com/topic/503888148/?_spm_id=ODIx',
+        }),
+        bc({
+          text: '缺失日记截断正文...', text_truncated: true,
+          full_text_url: 'https://www.douban.com/note/999999999/',
+        }),
+        bc({
+          text: '跨类型同 id 评论截断正文...', text_truncated: true,
+          full_text_url: 'https://movie.douban.com/review/7001/',
+        }),
+        bc({
+          text: '非豆瓣域名不得误匹配...', text_truncated: true,
+          full_text_url: 'https://evil.test/note/7001/',
+        }),
+      ],
+    });
+    for (const b of p.broadcasts) {
+      assert.equal(b.textTruncated, true);
+      assert.equal(b.fullText, null);
+    }
+    const text = broadcastMonthPage('2021-11', p.broadcasts);
+    assert.equal((text.match(/全文不在档案里/g) ?? []).length, 4);
+    assert.doesNotMatch(text, /全文在这篇日记里/);
+    assert.doesNotMatch(text, /全文在这篇评论里/);
+    assert.doesNotMatch(text, /\.\.\/(?:note|review)\//);
+    assert.ok(!/douban\.com/.test(bodyAfterHeading(text)),
+      '接不回本地长文时只说被截断，仍然不给豆瓣链接');
+
+    // 私密日记被默认过滤掉后，指向它的广播也不得留下死链。
+    const out = mkdtempSync(join(tmpdir(), 'doubak-truncated-private-note-'));
+    generate({
+      canonical: {
+        marks: [], subjects: [],
+        longform: [{
+          canonical_version: 'canonical/1.3', identity_layer: 'upstream_id',
+          kind: 'note', upstream_id: '888888', account: { user_id: '82160871' },
+          url: 'https://www.douban.com/note/888888/',
+          revisions: [rev({ title: '私密日记', body: '仅自己可见', visibility: 'private', restricted_by: 'author' }, '2021-11-01T00:00:00+08:00')],
+        }],
+        broadcasts: [bc({
+          text: '公开广播提及私密日记...', visibility: 'public', text_truncated: true,
+          full_text_url: 'https://www.douban.com/note/888888/',
+        })],
+      },
+      outDir: out,
+    });
+    assert.equal(existsSync(join(out, 'content/note/888888.md')), false);
+    const monthMd = readFileSync(join(out, 'content/broadcast/2021-11.md'), 'utf8');
+    assert.match(monthMd, /全文不在档案里/);
+    assert.doesNotMatch(monthMd, /\.\.\/note\/888888\.md/);
   });
 
   test('接不回本地长文时只说被截断，仍然不给豆瓣链接', () => {
