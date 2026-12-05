@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { project } from '../src/projection.js';
 import { buildPages } from '../src/pages.js';
 import { buildSearchIndex } from '../src/search.js';
@@ -148,7 +151,35 @@ test('completed personal-topic long broadcast preserves rich-text bullet list ma
   plainBc.revisions[0].fields.text_truncated = false;
 
   const built = buildPages(project({ marks: [], subjects: [], longform: [], broadcasts: [richBc, plainBc] }));
-  const md = new Map(built.files).get('content/broadcast/2026-10.md');
+  const files = new Map(built.files);
+  const md = files.get('content/broadcast/2026-10.md');
   assert.match(md, /\n- 检查 text\\_parts 转义\n- \[见链接\]\(https:\/\/example\.org\/item\) 说明\n/);
   assert.match(md, /\n\\- 用户手打的连字符行\n/);
+  const homeMd = files.get('content/_index.md');
+  assert.match(homeMd, /\n- 检查 text\\_parts 转义\n- \[见链接\]\(https:\/\/example\.org\/item\) 说明\n/);
+});
+
+test('theme CSS scopes homepage cover strips, see-all pills, and broadcast image links away from long-broadcast rich text', () => {
+  const cssPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'theme', 'hugo', 'static', 'site.css');
+  const css = readFileSync(cssPath, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+
+  // Homepage cover strips must require cover-image list items, never bare `.section-home ul`
+  assert.doesNotMatch(css, /\.section-home ul\s*\{/, 'bare .section-home ul would flatten broadcast bullet lists into a horizontal flex strip');
+  assert.doesNotMatch(css, /\.section-home ul:has\(> li:nth-child\(\d+\)\)\s*\{/, 'fade mask must not apply to long bullet lists without cover images');
+  assert.doesNotMatch(css, /\.section-home ul\s+(?:img|a:hover img)\s*\{/, 'cover sizing must stay scoped to cover-strip lists');
+  assert.match(css, /\.section-home ul:has\(> li > a\[href\$="\.html"\] > img\)\s*\{[^}]*display:\s*flex/);
+  assert.match(css, /\.section-home ul:has\(> li:nth-child\(10\)\):has\(> li > a\[href\$="\.html"\] > img\)\s*\{[^}]*mask-image/);
+
+  // Homepage "看全部" pill rules must only target local section/filter index links, never inline broadcast links
+  for (const m of css.matchAll(/\.section-home p:not\(:has\(img\)\)[^{]*\{/g)) {
+    assert.match(
+      m[0],
+      /a\[href\$="\/index\.html"\]:not\(\[href\^="http"\]\):only-child:not\(\[title\]\)/,
+      `homepage see-all pill selector would style inline broadcast links: ${m[0].trim()}`,
+    );
+  }
+
+  // Broadcast photo thumbnail `line-height: 0` must only target links wrapping an <img>, never inline text links
+  assert.doesNotMatch(css, /\.section-broadcast [^,{]*p a:not\(\[href\$="\.html"\]\)\s*[,{]/);
+  assert.match(css, /\.section-broadcast article p a:not\(\[href\$="\.html"\]\):has\(> img\)\s*\{[^}]*line-height:\s*0/);
 });

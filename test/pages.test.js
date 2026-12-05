@@ -1688,7 +1688,11 @@ describe('Hugo 骨架', () => {
       !/\.section-broadcast [^,{]*p a \{/.test(css),
       'inline-block 那条罩到了封面链接上，浮动会被关在链接里',
     );
-    assert.match(css, /p a:not\(\[href\$="\.html"\]\) \{[^}]*inline-block/);
+    assert.match(css, /p a:not\(\[href\$="\.html"\]\):has\(> img\) \{[^}]*inline-block/);
+    assert.ok(
+      !/\.section-broadcast [^,{]*p a:not\(\[href\$="\.html"\]\) \{/.test(css),
+      'inline-block / line-height: 0 不能罩到广播正文里的普通行内链接上',
+    );
     assert.match(rule(/\.section-broadcast \.entry h3 \{([^}]*)\}/), /clear: both/);
     assert.match(
       rule(/\.section-broadcast article,\s*\.section-broadcast \.entry \{([^}]*)\}/),
@@ -2038,9 +2042,10 @@ describe('Hugo 骨架', () => {
     // 「药丸有了，clear 没了」这种看起来只是缩进不对、其实是选择器整条没生效的样子。
     const css = readFileSync(join(THEME_DIR, 'static/site.css'), 'utf-8');
     const SHARED = '.section-home p:not(:has(img))';
-    // 链接那一半也要共用：`:not([title])` 把广播的出处排除在外（见「首页的
-    // 「看全部」胶囊不许把出处也画成按钮」），漏在一条上就又是「只坏一半」。
-    const LINK = 'a:only-child:not([title])';
+    // 链接那一半也要共用：`:not([title])` 排掉广播出处，`[href$="/index.html"]:not([href^="http"])`
+    // 排掉广播正文里恰好作为唯一子元素的普通行内链接（CSS :only-child 忽略文本节点），
+    // 漏在一条上就又是「只坏一半」。
+    const LINK = 'a[href$="/index.html"]:not([href^="http"]):only-child:not([title])';
     for (const sel of [`${SHARED}:has(> ${LINK})`, `${SHARED} > ${LINK}`]) {
       assert.ok(css.includes(sel), `CSS 里找不到 ${sel}`);
     }
