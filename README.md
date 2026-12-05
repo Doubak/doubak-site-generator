@@ -54,10 +54,12 @@ npm run site -- ~/downloads/canonical ~/downloads/exports ~/downloads/site
 
 为何第二步仍需输入 bundle：canonical 专注于结构化纯文本（方便使用 `jq` 检索，不包含二进制数据），而**图像等静态资源的原始字节存储于 bundle 归档中**，二者缺一不可。
 
-扩展可选保存的 `broadcast.item` 详情与 `broadcast.comments_snapshot` 回复首屏正文目前只保留在原始 bundle。
-解析器不将它们生成回复实体，生成器也不把这些原始快照加入页面、搜索或旁路 JSON；
-`--include-private` 不会开启讨论展示。已有广播正文仍来自列表解析，personal topic 可以保留标题与修订。
-保存首屏不代表完整保存讨论，原始 bundle 与适合发布的站点是两种产物。
+扩展可选保存的 `broadcast.comments_snapshot` 回复首屏及普通 `status` 的 `broadcast.item` 正文仍只保留在原始 bundle：
+解析器不将第三方回复生成实体，生成器也不把回复正文加入页面、搜索或旁路 JSON；`--include-private` 不会开启讨论展示。
+对于列表页出现截断的 personal topic 长广播（`/topic/<id>/`），若解析器已将经核验的 `broadcast.item` 全文与内嵌图合入
+`broadcasts.ndjson`（`text_truncated: false`），站点生成器会直接渲染完整正文、行内链接与本地内嵌图并纳入站内搜索；
+若仍为截断状态，则仅在对应日记/长评确实存在于本地 `longform.ndjson` 时才生成本地长文链接，避免产生指向不存在文件的死链。
+保存回复首屏不代表完整保存讨论，原始 bundle 与适合发布的站点是两种产物。
 
 有成功回复首屏捕获的广播，会在广播卡片底部（首页预览、广播列表和月份页）显示 `N+ 条回复`，链接到豆瓣原页（需联网）；
 广播列表在确有 `N+ 条回复` 的记录时，会像书/电影/游戏一样提供「全部」「有回复」筛选标签页（`broadcast/replied/`）。
