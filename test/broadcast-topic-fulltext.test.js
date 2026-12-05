@@ -122,3 +122,33 @@ test('completed personal-topic long broadcast renders full multi-paragraph body,
   assert.equal(bcRow.u, 'broadcast/2026-10');
   assert.match(bcRow.c, /长广播第二段：此前被截断的正文与参考链接/);
 });
+
+test('completed personal-topic long broadcast preserves rich-text bullet list markers while plain broadcasts keep escaping them', () => {
+  const richBc = makeCompletedLongBroadcast();
+  const listText = '要点：\n\n- 检查 text_parts 转义\n- 见 https://example.org/item 说明';
+  richBc.revisions[0].fields.text = listText;
+  richBc.revisions[0].fields.text_parts = [
+    { text: '要点：\n\n- 检查 text_parts 转义\n- ' },
+    { text: '见链接', url: 'https://example.org/item' },
+    { text: ' 说明' },
+  ];
+
+  const plainBc = makeCompletedLongBroadcast();
+  plainBc.upstream_id = '9002';
+  plainBc.url = 'https://www.douban.com/people/111/status/9002/';
+  plainBc.revisions[0].fields.posted_at = {
+    raw: '2026-10-14 10:00:00',
+    iso: '2026-10-14T10:00:00+08:00',
+    precision: 'second',
+    timezone_assumption: 'Asia/Shanghai',
+  };
+  plainBc.revisions[0].fields.text = '- 用户手打的连字符行';
+  plainBc.revisions[0].fields.text_parts = null;
+  plainBc.revisions[0].fields.full_text_url = null;
+  plainBc.revisions[0].fields.text_truncated = false;
+
+  const built = buildPages(project({ marks: [], subjects: [], longform: [], broadcasts: [richBc, plainBc] }));
+  const md = new Map(built.files).get('content/broadcast/2026-10.md');
+  assert.match(md, /\n- 检查 text\\_parts 转义\n- \[见链接\]\(https:\/\/example\.org\/item\) 说明\n/);
+  assert.match(md, /\n\\- 用户手打的连字符行\n/);
+});
